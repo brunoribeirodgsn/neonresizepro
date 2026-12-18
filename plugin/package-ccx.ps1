@@ -24,6 +24,7 @@ $filesToInclude = @(
   "styles.css",
   "main.js",
   "photoshop-engine.js",
+  "layout-planner.js",
   "ai-layout.js",
   "icons"
 ) | ForEach-Object { Join-Path $pluginDir $_ } | Where-Object { Test-Path $_ }

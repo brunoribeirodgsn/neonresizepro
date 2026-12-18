@@ -12,7 +12,7 @@
       <div class="brand-dot"></div>
       <div class="brand-title">NeonResize <span class="brand-accent">Pro</span></div>
     </div>
-    <div id="versionBadge" class="version-pill">v1.3.0</div>
+    <div id="versionBadge" class="version-pill">v1.4.0</div>
   </div>
 
   <!-- TELA 1: ATIVAÇÃO POR TOKEN -->
@@ -56,21 +56,15 @@
       </div>
 
       <div class="action-row">
-        <div id="btnCheckUpdate" class="u-btn u-btn-ghost u-btn-sm" style="flex:1;">
-          Atualizar
-        </div>
-        <div id="btnPinCompact" class="u-btn u-btn-ghost u-btn-sm">
-          Compacto
-        </div>
-        <div id="btnLogout" class="u-btn u-btn-ghost u-btn-sm">
-          Sair
-        </div>
+        <div id="btnCheckUpdate" class="u-btn u-btn-ghost u-btn-sm cell">Atualizado ✓</div>
+        <div id="btnPinCompact" class="u-btn u-btn-ghost u-btn-sm cell">Compacto</div>
+        <div id="btnLogout" class="u-btn u-btn-ghost u-btn-sm cell last">Sair</div>
       </div>
     </div>
 
     <!-- Abas -->
-    <div class="tabs">
-      <div id="tabResize" class="tab-item active">Redimensionar</div>
+      <div class="tabs">
+      <div id="tabResize" class="tab-item active" style="margin-right:4px;">Redimensionar</div>
       <div id="tabAI" class="tab-item">IA (BYOK)</div>
     </div>
 
@@ -78,51 +72,59 @@
     <div id="panelResize" class="card">
       <div class="section-label">1. Escolha a proporção</div>
       <div class="ratio-grid">
-        <div class="ratio-card selected" data-ratio="1:1" data-w="1080" data-h="1080">
-          <div class="ratio-icon r-1x1"></div>
-          <div class="ratio-title">1:1</div>
-          <div class="ratio-sub">1080×1080</div>
+        <div class="grid-row">
+          <div class="ratio-card cell selected" data-ratio="1:1" data-w="1080" data-h="1080">
+            <div class="ratio-icon r-1x1"></div>
+            <div class="ratio-title">1:1</div>
+            <div class="ratio-sub">1080×1080</div>
+          </div>
+          <div class="ratio-card cell" data-ratio="4:5" data-w="1080" data-h="1350">
+            <div class="ratio-icon r-4x5"></div>
+            <div class="ratio-title">4:5</div>
+            <div class="ratio-sub">1080×1350</div>
+          </div>
+          <div class="ratio-card cell last" data-ratio="4:3" data-w="1440" data-h="1080">
+            <div class="ratio-icon r-4x3"></div>
+            <div class="ratio-title">4:3</div>
+            <div class="ratio-sub">1440×1080</div>
+          </div>
         </div>
-        <div class="ratio-card" data-ratio="4:5" data-w="1080" data-h="1350">
-          <div class="ratio-icon r-4x5"></div>
-          <div class="ratio-title">4:5</div>
-          <div class="ratio-sub">1080×1350</div>
-        </div>
-        <div class="ratio-card" data-ratio="4:3" data-w="1440" data-h="1080">
-          <div class="ratio-icon r-4x3"></div>
-          <div class="ratio-title">4:3</div>
-          <div class="ratio-sub">1440×1080</div>
-        </div>
-        <div class="ratio-card" data-ratio="9:16" data-w="1080" data-h="1920">
-          <div class="ratio-icon r-9x16"></div>
-          <div class="ratio-title">9:16</div>
-          <div class="ratio-sub">1080×1920</div>
-        </div>
-        <div class="ratio-card" data-ratio="16:9" data-w="1920" data-h="1080">
-          <div class="ratio-icon r-16x9"></div>
-          <div class="ratio-title">16:9</div>
-          <div class="ratio-sub">1920×1080</div>
+        <div class="grid-row">
+          <div class="ratio-card cell" data-ratio="9:16" data-w="1080" data-h="1920">
+            <div class="ratio-icon r-9x16"></div>
+            <div class="ratio-title">9:16</div>
+            <div class="ratio-sub">1080×1920</div>
+          </div>
+          <div class="ratio-card cell last" data-ratio="16:9" data-w="1920" data-h="1080">
+            <div class="ratio-icon r-16x9"></div>
+            <div class="ratio-title">16:9</div>
+            <div class="ratio-sub">1920×1080</div>
+          </div>
         </div>
       </div>
 
       <div class="hide-in-compact">
         <div class="section-label">2. Adaptação das camadas</div>
         <div class="mode-grid">
-          <div class="mode-pill selected" data-mode="smart">
-            <div class="mode-name">Fiel Inteligente</div>
-            <div class="mode-desc">Fundo cobre + arte inteira</div>
+          <div class="grid-row">
+            <div class="mode-pill cell selected" data-mode="smart">
+              <div class="mode-name">Inteligente</div>
+              <div class="mode-desc">Estilo SmartResize</div>
+            </div>
+            <div class="mode-pill cell last" data-mode="contain">
+              <div class="mode-name">Proporcional</div>
+              <div class="mode-desc">Sem ampliar elementos</div>
+            </div>
           </div>
-          <div class="mode-pill" data-mode="contain">
-            <div class="mode-name">100% Proporcional</div>
-            <div class="mode-desc">Sem nenhum corte</div>
-          </div>
-          <div class="mode-pill" data-mode="cover">
-            <div class="mode-name">Preencher Tudo</div>
-            <div class="mode-desc">Ocupa 100% do canvas</div>
-          </div>
-          <div class="mode-pill" data-mode="ai">
-            <div class="mode-name">Com IA (BYOK)</div>
-            <div class="mode-desc">GPT / Claude / Gemini</div>
+          <div class="grid-row">
+            <div class="mode-pill cell" data-mode="cover">
+              <div class="mode-name">Preencher Tudo</div>
+              <div class="mode-desc">Arte inteira cobre a tela</div>
+            </div>
+            <div class="mode-pill cell last" data-mode="ai">
+              <div class="mode-name">Com IA (BYOK)</div>
+              <div class="mode-desc">Modo seguro</div>
+            </div>
           </div>
         </div>
 
@@ -149,17 +151,19 @@
     <div id="panelAI" class="card hidden">
       <div class="section-label">Provedor de IA (Sua Chave)</div>
       <div class="mode-grid" style="margin-bottom:10px;">
-        <div class="mode-pill selected" data-provider="openai">
-          <div class="mode-name">ChatGPT</div>
-          <div class="mode-desc">OpenAI gpt-4o-mini</div>
-        </div>
-        <div class="mode-pill" data-provider="claude">
-          <div class="mode-name">Claude</div>
-          <div class="mode-desc">Anthropic Sonnet</div>
-        </div>
-        <div class="mode-pill" data-provider="gemini">
-          <div class="mode-name">Gemini</div>
-          <div class="mode-desc">Google 2.5 Flash</div>
+        <div class="grid-row">
+          <div class="mode-pill cell selected" data-provider="openai">
+            <div class="mode-name">ChatGPT</div>
+            <div class="mode-desc">gpt-4o-mini</div>
+          </div>
+          <div class="mode-pill cell" data-provider="claude">
+            <div class="mode-name">Claude</div>
+            <div class="mode-desc">Sonnet</div>
+          </div>
+          <div class="mode-pill cell last" data-provider="gemini">
+            <div class="mode-name">Gemini</div>
+            <div class="mode-desc">2.5 Flash</div>
+          </div>
         </div>
       </div>
 
@@ -202,6 +206,7 @@
   </div>
 
   <script src="ai-layout.js"></script>
+  <script src="layout-planner.js"></script>
   <script src="photoshop-engine.js"></script>
   <script src="main.js"></script>
 </body>

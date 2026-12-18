@@ -1,21 +1,23 @@
 /**
- * NeonResize Pro v1.3.0 — Motor Profissional Não-Destrutivo (resizeImage + resizeCanvas + Extensão Inteligente)
+ * NeonResize Pro v1.4.0 — Motor estilo SmartResize (100% não-destrutivo)
  *
- * Por que este motor é 100% fiel e nunca corta títulos nem desalinha camadas:
- * - `workDoc.resizeImage(w, h)` no Photoshop NÃO rasteriza nenhuma camada: textos continuam textos
- *   editáveis (fonte ajustada proporcionalmente), Smart Objects continuam Smart Objects, vetores,
- *   grupos, máscaras, clipping masks e Layer Styles permanecem 100% intactos!
- * - No modo "Fiel Inteligente":
- *   1. Calcula a escala exata (CONTAIN) para que TODA a arte (logo no topo, título, datas, pessoas)
- *      caiba 100% dentro do novo formato sem cortar nada.
- *   2. Cria uma camada separada e editável de Extensão de Fundo ("NeonResize — Extensão de Fundo")
- *      com as cores e luzes da própria cena para preencher as sobras (topo/base ou laterais) sem
- *      deixar faixas brancas ou transparentes.
- *   3. Camadas puras de fundo (bg/fundo/solid/gradient/ruído) são expandidas para 100% do canvas.
+ * Fluxo:
+ * 1. Duplica o PSD (original intacto).
+ * 2. Lê cada camada/grupo de topo (entra em grupos que cobrem a tela inteira) e junta
+ *    camadas com Clipping Mask à sua camada base (movem juntas).
+ * 3. O Layout Planner calcula para cada elemento: escala única + nova posição preservando
+ *    as distâncias proporcionais às bordas (sem sobreposições, sem cortar nada).
+ * 4. Redimensiona o canvas e aplica transform (BatchPlay, com scaleStyles) camada por camada.
+ *    Textos continuam textos, Smart Objects continuam Smart Objects, efeitos escalam junto.
  */
 
 const photoshop = require("photoshop");
 const { app, core, action, constants } = photoshop;
+
+const ADJ_RE =
+  /adjustment|curves|levels|brightness|exposure|vibrance|huesaturation|colorbalance|blackandwhite|photofilter|channelmixer|colorlookup|selectivecolor|gradientmap|invert|posterize|threshold/;
+const FILL_RE = /solidcolor|gradientfill|patternfill/;
+const BG_NAME_RE = /(^|[\s_\-.])(bg|fundo|background|textura|texture|ruido|ruído|grain|noise)([\s_\-.\d]|$)/i;
 
 function numVal(v) {
   if (typeof v === "number") return v;
@@ -23,86 +25,106 @@ function numVal(v) {
   return 0;
 }
 
-function getLayerBoundsPx(layer) {
+function boundsOf(layer) {
   const b = layer.boundsNoEffects || layer.bounds;
   const left = numVal(b.left);
   const top = numVal(b.top);
   const right = numVal(b.right);
   const bottom = numVal(b.bottom);
-  const width = Math.max(0, right - left);
-  const height = Math.max(0, bottom - top);
-  return {
-    left,
-    top,
-    right,
-    bottom,
-    width,
-    height,
-    centerX: left + width / 2,
-    centerY: top + height / 2,
-  };
+  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
-function isPureBackgroundLayer(layer) {
-  if (layer.isBackgroundLayer) return true;
-  const lower = (layer.name || "").toLowerCase();
-  const kind = String(layer.kind || "").toLowerCase();
-  if (kind.includes("solidcolor") || kind.includes("gradientfill") || kind.includes("patternfill")) {
-    return true;
+const kindOf = (layer) => String(layer.kind || "").toLowerCase();
+const isAdjustment = (layer) => ADJ_RE.test(kindOf(layer));
+const isGroup = (layer) => kindOf(layer).includes("group");
+
+/**
+ * Converte a árvore de camadas em "unidades" de layout.
+ * A ordem é determinística (mesma em documentos duplicados).
+ */
+function collectUnits(layerList, srcW, srcH, out, depth) {
+  let current = null;
+  for (let i = layerList.length - 1; i >= 0; i--) {
+    const layer = layerList[i];
+    if (isAdjustment(layer)) continue;
+
+    const box = boundsOf(layer);
+
+    if (layer.isClippingMask && current) {
+      current.layers.push(layer);
+      continue;
+    }
+    if (box.width < 1 || box.height < 1) {
+      current = null;
+      continue;
+    }
+
+    const coversCanvas = box.width >= srcW * 0.9 && box.height >= srcH * 0.9;
+
+    // Grupo que ocupa a tela inteira -> entra nele e trata cada filho separadamente
+    if (isGroup(layer) && coversCanvas && depth < 4 && layer.layers && layer.layers.length > 1) {
+      collectUnits(layer.layers, srcW, srcH, out, depth + 1);
+      current = null;
+      continue;
+    }
+
+    const kind = kindOf(layer);
+    const big = box.width >= srcW * 0.6 && box.height >= srcH * 0.6;
+    const isBackground =
+      !!layer.isBackgroundLayer ||
+      coversCanvas ||
+      (big && (FILL_RE.test(kind) || BG_NAME_RE.test(layer.name || "")));
+
+    current = {
+      key: String(out.length),
+      base: layer,
+      layers: [layer],
+      box,
+      isBackground,
+      visible: layer.visible,
+      name: layer.name,
+      kind,
+    };
+    out.push(current);
   }
-  return (
-    lower === "background" ||
-    lower === "fundo" ||
-    lower === "bg" ||
-    lower.startsWith("bg ") ||
-    lower.endsWith(" bg") ||
-    lower.includes("ruido") ||
-    lower.includes("ruído") ||
-    lower.includes("grain") ||
-    lower.includes("noise")
-  );
+  return out;
 }
 
-async function selectSingleLayer(layerId) {
+async function selectLayer(id) {
   await action.batchPlay(
-    [
-      {
-        _obj: "select",
-        _target: [{ _ref: "layer", _id: layerId }],
-        makeVisible: false,
-      },
-    ],
+    [{ _obj: "select", _target: [{ _ref: "layer", _id: id }], makeVisible: false }],
     {}
   );
 }
 
-async function transformActiveLayer({ scalePercent, dx = 0, dy = 0 }) {
-  const scale = Math.max(5, Math.min(800, Number(scalePercent) || 100));
-  const moveX = Math.round(dx || 0);
-  const moveY = Math.round(dy || 0);
-  if (Math.abs(scale - 100) < 0.05 && moveX === 0 && moveY === 0) return;
-
+async function scaleActiveFromTopLeft(pct) {
   await action.batchPlay(
     [
       {
         _obj: "transform",
         _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }],
-        freeTransformCenterState: {
-          _enum: "quadCenterState",
-          _value: "QCSAverage",
-        },
-        offset: {
-          _obj: "offset",
-          horizontal: { _unit: "pixelsUnit", _value: moveX },
-          vertical: { _unit: "pixelsUnit", _value: moveY },
-        },
-        width: { _unit: "percentUnit", _value: scale },
-        height: { _unit: "percentUnit", _value: scale },
+        freeTransformCenterState: { _enum: "quadCenterState", _value: "QCSCorner0" },
+        width: { _unit: "percentUnit", _value: pct },
+        height: { _unit: "percentUnit", _value: pct },
         linked: true,
         scaleStyles: true,
-        interfaceIconFrameDimmed: {
-          _enum: "interpolationType",
-          _value: "bicubicAutomatic",
+        interfaceIconFrameDimmed: { _enum: "interpolationType", _value: "bicubicAutomatic" },
+      },
+    ],
+    {}
+  );
+}
+
+async function moveActiveBy(dx, dy) {
+  await action.batchPlay(
+    [
+      {
+        _obj: "move",
+        _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }],
+        to: {
+          _obj: "offset",
+          horizontal: { _unit: "pixelsUnit", _value: dx },
+          vertical: { _unit: "pixelsUnit", _value: dy },
         },
       },
     ],
@@ -110,42 +132,70 @@ async function transformActiveLayer({ scalePercent, dx = 0, dy = 0 }) {
   );
 }
 
-async function createOptionalBackdropLayer(workDoc) {
+async function withEditable(layer, fn) {
+  const wasLocked = !!layer.allLocked;
+  const wasVisible = !!layer.visible;
   try {
-    const topLayer = workDoc.layers[0];
-    if (topLayer) {
-      await selectSingleLayer(topLayer.id);
+    if (wasLocked) layer.allLocked = false;
+    if (!wasVisible) layer.visible = true;
+    await fn();
+  } finally {
+    try {
+      if (!wasVisible) layer.visible = false;
+      if (wasLocked) layer.allLocked = true;
+    } catch (e) {
+      /* ignora */
     }
-
-    await action.batchPlay(
-      [
-        { _obj: "make", _target: [{ _ref: "layer" }] },
-        { _obj: "mergeVisible", duplicate: true },
-      ],
-      {}
-    );
-
-    const backdrop = workDoc.activeLayers?.[0];
-    if (!backdrop) return null;
-
-    backdrop.name = "NeonResize — Extensão de Fundo";
-
-    await action.batchPlay(
-      [
-        {
-          _obj: "move",
-          _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }],
-          to: { _ref: "layer", _enum: "ordinal", _value: "back" },
-        },
-      ],
-      {}
-    );
-
-    return backdrop;
-  } catch (err) {
-    console.warn("Extensão de fundo ignorada:", err);
-    return null;
   }
+}
+
+async function applyUnit(unit, target, errors) {
+  const s = target.scale;
+  const curBase = boundsOf(unit.base);
+
+  // Calcula destino de todos os membros ANTES de transformar (base + clipping masks)
+  const plans = unit.layers.map((m) => {
+    const cur = boundsOf(m);
+    return {
+      m,
+      cur,
+      desiredLeft: target.left + (cur.left - curBase.left) * s,
+      desiredTop: target.top + (cur.top - curBase.top) * s,
+    };
+  });
+
+  for (const p of plans) {
+    if (p.cur.width < 1 || p.cur.height < 1) continue;
+    try {
+      await withEditable(p.m, async () => {
+        await selectLayer(p.m.id);
+        if (Math.abs(s - 1) > 0.0005) {
+          await scaleActiveFromTopLeft(s * 100);
+        }
+        const nb = boundsOf(p.m);
+        const dx = Math.round(p.desiredLeft - nb.left);
+        const dy = Math.round(p.desiredTop - nb.top);
+        if (dx !== 0 || dy !== 0) {
+          await moveActiveBy(dx, dy);
+        }
+      });
+    } catch (err) {
+      errors.push(`${p.m.name}: ${err && err.message ? err.message : err}`);
+    }
+  }
+}
+
+function summarizeUnits(units) {
+  return units.map((u, i) => ({
+    index: i,
+    name: u.name,
+    kind: u.kind,
+    isBackgroundGuess: u.isBackground,
+    left: Math.round(u.box.left),
+    top: Math.round(u.box.top),
+    width: Math.round(u.box.width),
+    height: Math.round(u.box.height),
+  }));
 }
 
 async function resizeActiveDocument({
@@ -160,183 +210,111 @@ async function resizeActiveDocument({
   if (!app.activeDocument) {
     throw new Error("Abra um arquivo PSD em camadas no Photoshop antes de redimensionar.");
   }
+  const Planner = window.NeonLayoutPlanner;
+  if (!Planner) throw new Error("Layout Planner não carregado. Reinstale o plugin.");
 
   const sourceDoc = app.activeDocument;
   const srcW = sourceDoc.width;
   const srcH = sourceDoc.height;
 
-  const visibleSource = Array.from(sourceDoc.layers).filter((l) => l.visible);
-  const topLayersMeta = visibleSource.map((layer, idx) => {
-    const bounds = getLayerBoundsPx(layer);
-    return {
-      index: idx,
-      id: layer.id,
-      name: layer.name,
-      kind: String(layer.kind || "layer"),
-      isPureBg: isPureBackgroundLayer(layer),
-      left: Math.round(bounds.left),
-      top: Math.round(bounds.top),
-      width: Math.round(bounds.width),
-      height: Math.round(bounds.height),
-      centerX: Math.round(bounds.centerX),
-      centerY: Math.round(bounds.centerY),
-    };
-  });
-
-  // Se o Modo IA estiver ativo, pede o plano de layout antes de abrir a modal
-  let aiPlanMap = null;
+  // Leitura (fora da modal) para a IA, se necessário
+  let aiHints = null;
   if (layoutMode === "ai") {
-    onProgress("Consultando IA para organizar as camadas sem rasterizar...");
-    const transforms = await window.NeonAILayout.requestAILayoutPlan({
+    onProgress("IA analisando as camadas (modo seguro, sem bagunçar o layout)...");
+    const preview = collectUnits(sourceDoc.layers, srcW, srcH, [], 0);
+    aiHints = await window.NeonAILayout.requestAIHints({
       provider: aiConfig?.provider || "openai",
       apiKey: aiConfig?.apiKey || "",
       sourceWidth: srcW,
       sourceHeight: srcH,
       targetWidth,
       targetHeight,
-      layers: topLayersMeta,
+      units: summarizeUnits(preview),
     });
-    aiPlanMap = new Map(transforms.map((t) => [Number(t.id), t]));
   }
 
-  onProgress(`Adaptando arte para ${ratioLabel} (${targetWidth}×${targetHeight})...`);
+  onProgress(`Adaptando camadas para ${ratioLabel} (${targetWidth}×${targetHeight})...`);
+
+  const errors = [];
+  let planInfo = null;
+  let unitCount = 0;
 
   await core.executeAsModal(
     async () => {
       let workDoc = sourceDoc;
-
       if (openInNewTab) {
         const cleanName = sourceDoc.name.replace(/\.[^.]+$/, "");
         workDoc = await sourceDoc.duplicate(`${cleanName} [${ratioLabel.replace(":", "x")}]`);
       }
 
-      // Desbloqueia Background padrão sem rasterizar nada
+      // Background travado -> camada normal (não rasteriza nada)
       for (const layer of workDoc.layers) {
-        if (layer.isBackgroundLayer) {
-          layer.isBackgroundLayer = false;
+        if (layer.isBackgroundLayer) layer.isBackgroundLayer = false;
+      }
+
+      const units = collectUnits(workDoc.layers, srcW, srcH, [], 0);
+      unitCount = units.length;
+
+      // Ajustes da IA: só classificação de fundo + limite de ampliação (sempre com checagem de colisão)
+      let maxBoost = 1.5;
+      if (aiHints) {
+        if (Array.isArray(aiHints.backgrounds)) {
+          const bgSet = new Set(aiHints.backgrounds.map(Number));
+          units.forEach((u, i) => {
+            const big = u.box.width >= srcW * 0.5 && u.box.height >= srcH * 0.5;
+            // IA só pode marcar como fundo camadas grandes; nunca desfaz a detecção automática
+            if (bgSet.has(i) && big) u.isBackground = true;
+          });
+        }
+        if (typeof aiHints.maxBoost === "number") {
+          maxBoost = Math.max(1, Math.min(1.5, aiHints.maxBoost));
         }
       }
 
-      const containScale = Math.min(targetWidth / srcW, targetHeight / srcH);
-      const coverScale = Math.max(targetWidth / srcW, targetHeight / srcH);
-      const aspectChanged = Math.abs(srcW / srcH - targetWidth / targetHeight) > 0.02;
-
-      // MODO IA (reposiciona camada por camada usando o plano da IA)
-      if (layoutMode === "ai" && aiPlanMap) {
-        const visibleWork = Array.from(workDoc.layers).filter((l) => l.visible);
-        await workDoc.resizeCanvas(targetWidth, targetHeight, constants.AnchorPosition.MIDDLECENTER);
-
-        for (let i = 0; i < visibleWork.length; i++) {
-          const layer = visibleWork[i];
-          const meta = topLayersMeta[i];
-          if (!meta) continue;
-          const plan = aiPlanMap.get(meta.id);
-          if (!plan) continue;
-
-          const wasLocked = layer.allLocked;
-          if (wasLocked) layer.allLocked = false;
-          try {
-            const cur = getLayerBoundsPx(layer);
-            if (cur.width === 0 || cur.height === 0) continue;
-            await selectSingleLayer(layer.id);
-            await transformActiveLayer({
-              scalePercent: Number(plan.scalePercent) || containScale * 100,
-              dx: plan.targetCenterX - cur.centerX,
-              dy: plan.targetCenterY - cur.centerY,
-            });
-          } catch (err) {
-            console.warn("Camada preservada:", layer.name, err);
-          } finally {
-            if (wasLocked) layer.allLocked = true;
-          }
-        }
-        return;
-      }
-
-      // MODO PREENCHER TUDO (COVER) — escala tudo proporcionalmente para preencher 100% sem sobras
-      if (layoutMode === "cover") {
-        const coverW = Math.max(1, Math.round(srcW * coverScale));
-        const coverH = Math.max(1, Math.round(srcH * coverScale));
-        await workDoc.resizeImage(coverW, coverH);
-        await workDoc.resizeCanvas(targetWidth, targetHeight, constants.AnchorPosition.MIDDLECENTER);
-        return;
-      }
-
-      // MODO 100% PROPORCIONAL (CONTAIN) — encaixa 100% da arte sem nenhum corte
       if (layoutMode === "contain") {
-        const fitW = Math.max(1, Math.round(srcW * containScale));
-        const fitH = Math.max(1, Math.round(srcH * containScale));
-        await workDoc.resizeImage(fitW, fitH);
-        await workDoc.resizeCanvas(targetWidth, targetHeight, constants.AnchorPosition.MIDDLECENTER);
-        return;
+        // 100% Proporcional: mesma lógica, sem ampliar nada
+        maxBoost = 1;
+      } else if (layoutMode === "cover") {
+        // Preencher Tudo: a composição inteira escala junta até cobrir a tela
+        units.forEach((u) => (u.isBackground = true));
       }
 
-      // MODO FIEL INTELIGENTE (PADRÃO):
-      // 1. Cria a camada editável de Extensão de Fundo antes do resize (captura a cena exata)
-      let backdropLayer = null;
-      if (aspectChanged) {
-        backdropLayer = await createOptionalBackdropLayer(workDoc);
-      }
+      const plan = Planner.planLayout({
+        srcW,
+        srcH,
+        dstW: targetWidth,
+        dstH: targetHeight,
+        units: units.map((u) => ({ key: u.key, box: u.box, isBackground: u.isBackground, visible: u.visible })),
+        maxBoost,
+      });
+      planInfo = plan;
 
-      // 2. Redimensiona TODA a arte proporcionalmente (CONTAIN) com resizeImage:
-      //    - ZERO rasterização! Textos, vetores, grupos, efeitos e Smart Objects 100% intactos
-      //    - ZERO corte de título, logo ou rosto!
-      const fitW = Math.max(1, Math.round(srcW * containScale));
-      const fitH = Math.max(1, Math.round(srcH * containScale));
-      await workDoc.resizeImage(fitW, fitH);
-
-      // 3. Expande o Canvas para o tamanho destino exato (ex: 1080x1350)
       await workDoc.resizeCanvas(targetWidth, targetHeight, constants.AnchorPosition.MIDDLECENTER);
 
-      // 4. Expande a camada de Extensão de Fundo + eventuais camadas puras de fundo (bg/solid/ruído)
-      //    para preencher 100% do canvas destino sem faixas brancas ou transparentes!
-      const fillRatio = Math.max(targetWidth / fitW, targetHeight / fitH);
-
-      if (backdropLayer && fillRatio > 1.01) {
-        try {
-          await selectSingleLayer(backdropLayer.id);
-          await transformActiveLayer({ scalePercent: fillRatio * 108 });
-          await action.batchPlay(
-            [
-              {
-                _obj: "gaussianBlur",
-                radius: { _unit: "pixelsUnit", _value: 38 },
-              },
-            ],
-            {}
-          );
-        } catch (err) {
-          console.warn("Extensão de fundo não escalada:", err);
-        }
-      }
-
-      if (fillRatio > 1.01) {
-        for (const layer of workDoc.layers) {
-          if (backdropLayer && layer.id === backdropLayer.id) continue;
-          if (!layer.visible || !isPureBackgroundLayer(layer)) continue;
-
-          const wasLocked = layer.allLocked;
-          if (wasLocked) layer.allLocked = false;
-          try {
-            await selectSingleLayer(layer.id);
-            await transformActiveLayer({ scalePercent: fillRatio * 102 });
-          } catch (err) {
-            console.warn("Camada bg preservada:", layer.name, err);
-          } finally {
-            if (wasLocked) layer.allLocked = true;
-          }
-        }
+      // Fundos primeiro, depois conteúdo
+      const ordered = units.filter((u) => u.isBackground).concat(units.filter((u) => !u.isBackground));
+      let done = 0;
+      for (const unit of ordered) {
+        const target = plan.targets[unit.key];
+        if (!target) continue;
+        await applyUnit(unit, target, errors);
+        done++;
+        if (done % 5 === 0) onProgress(`Adaptando camadas... ${done}/${ordered.length}`);
       }
     },
     { commandName: `NeonResize Pro (${ratioLabel})` }
   );
 
+  if (errors.length) console.warn("NeonResize — camadas preservadas sem transformar:", errors);
+
   return {
     ratioLabel,
     targetWidth,
     targetHeight,
-    layersCount: topLayersMeta.length,
+    layersCount: unitCount,
+    scalePercent: planInfo ? Math.round(planInfo.scale * 100) : 100,
+    skipped: errors.length,
   };
 }
 
-window.NeonPSEngine = { resizeActiveDocument };
+window.NeonPSEngine = { resizeActiveDocument, collectUnits };
