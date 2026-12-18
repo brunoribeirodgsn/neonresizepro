@@ -6,7 +6,7 @@ const uxp = require("uxp");
 const shell = uxp.shell;
 const os = require("os");
 
-const PLUGIN_VERSION = "1.2.0";
+const PLUGIN_VERSION = "1.2.1";
 const DEFAULT_API_URL = "https://neonresizepro.vercel.app";
 
 const STORAGE_KEYS = {
@@ -382,7 +382,8 @@ document.getElementById("btnResizeNow").addEventListener("click", async () => {
     resizeStatus.textContent = `✓ Pronto! Formato ${result.ratioLabel} (${result.targetWidth}×${result.targetHeight}px) adaptado com ${result.layersCount} camada(s) 100% editáveis.`;
   } catch (err) {
     resizeStatus.classList.add("status-error");
-    resizeStatus.textContent = err.message || "Erro ao redimensionar documento.";
+    const detail = (err && (err.message || err.toString())) || "Erro desconhecido ao redimensionar.";
+    resizeStatus.textContent = `Erro ao redimensionar: ${detail}`;
   }
 });
 

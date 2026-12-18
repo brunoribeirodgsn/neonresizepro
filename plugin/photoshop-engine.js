@@ -1,15 +1,5 @@
 /**
- * NeonResize Pro v1.2.0 — Motor Não-Destrutivo com BatchPlay + Extensão Inteligente de Fundo
- *
- * Resolve 100% do problema de adaptação de proporções (ex: 1:1 -> 4:5, 9:16, 16:9):
- * 1. ZERO rasterização das camadas originais (textos, Smart Objects, grupos, efeitos e máscaras intactos).
- * 2. No modo "Fiel Inteligente":
- *    - Mantém TODA a composição original inteira (100% de largura/altura sem cortar rostos nem títulos).
- *    - Se sobrar espaço nas bordas (topo/rodapé ou laterais) por mudança de proporção, cria
- *      automaticamente UMA camada separada e editável no fundo ("NeonResize — Extensão de Fundo")
- *      baseada na própria arte (escalada em COVER + desfoque suave) para continuar as cores e luzes
- *      da cena sem faixas brancas nem quadriculado transparente!
- *    - E se o PSD já tiver camadas puras de fundo (bg/fundo/solid/grain), expande elas em COVER.
+ * NeonResize Pro v1.2.1 — Motor Não-Destrutivo com BatchPlay 100% compatível (PS 2024–2027)
  */
 
 const photoshop = require("photoshop");
@@ -81,18 +71,34 @@ function isPureBackgroundLayer(layer) {
   );
 }
 
+/**
+ * Seleciona 1 ou várias camadas com 100% de compatibilidade via BatchPlay
+ * (seleciona a 1ª normal e adiciona as demais com addToSelection).
+ */
 async function selectLayerIds(layerIds) {
-  if (!layerIds.length) return;
-  await action.batchPlay(
-    [
-      {
-        _obj: "select",
-        _target: layerIds.map((id) => ({ _ref: "layer", _id: id })),
-        makeVisible: false,
+  if (!layerIds || layerIds.length === 0) return;
+
+  const commands = [
+    {
+      _obj: "select",
+      _target: [{ _ref: "layer", _id: layerIds[0] }],
+      makeVisible: false,
+    },
+  ];
+
+  for (let i = 1; i < layerIds.length; i++) {
+    commands.push({
+      _obj: "select",
+      _target: [{ _ref: "layer", _id: layerIds[i] }],
+      selectionModifier: {
+        _enum: "selectionModifierType",
+        _value: "addToSelection",
       },
-    ],
-    {}
-  );
+      makeVisible: false,
+    });
+  }
+
+  await action.batchPlay(commands, {});
 }
 
 async function transformSelectedLayers({ scalePercent, dx, dy }) {
@@ -132,20 +138,20 @@ async function transformSelectedLayers({ scalePercent, dx, dy }) {
   );
 }
 
-/**
- * Cria uma camada separada e editável no fundo ("NeonResize — Extensão de Fundo")
- * usando uma cópia da cena original (antes de mudar o canvas), ampliada em COVER + blur suave.
- * Nunca toca nem rasteriza nenhuma das camadas originais!
- */
-async function createSmartBackdropExtension(workDoc, coverScale) {
+async function createOptionalBackdropLayer(workDoc) {
   try {
-    // 1. Cria uma camada mesclada temporária só para servir de extensão de cor/iluminação atrás da arte
+    // Seleciona a camada do topo para garantir que a nova camada seja criada fora de grupos
+    const topLayer = workDoc.layers[0];
+    if (topLayer) {
+      await selectLayerIds([topLayer.id]);
+    }
+
+    // Cria camada nova no topo + Stamp Visible (Ctrl+Shift+Alt+E) sem tocar nas originais
     await action.batchPlay(
       [
         {
           _obj: "make",
           _target: [{ _ref: "layer" }],
-          using: { _obj: "layer", name: "NeonResize — Extensão de Fundo" },
         },
         {
           _obj: "mergeVisible",
@@ -155,38 +161,26 @@ async function createSmartBackdropExtension(workDoc, coverScale) {
       {}
     );
 
-    const backdropLayer = workDoc.activeLayers?.[0];
-    if (!backdropLayer) return null;
+    const backdrop = workDoc.activeLayers?.[0];
+    if (!backdrop) return null;
 
-    backdropLayer.name = "NeonResize — Extensão de Fundo";
+    backdrop.name = "NeonResize — Extensão de Fundo";
 
-    // Move para o fundo de todas as camadas (atrás da arte original)
-    const bottomLayer = workDoc.layers[workDoc.layers.length - 1];
-    if (bottomLayer && bottomLayer.id !== backdropLayer.id) {
-      backdropLayer.move(bottomLayer, constants.ElementPlacement.PLACEAFTER);
-    }
-
-    // Expande para cobrir 100% do novo formato + leve sobra (106%) e aplica desfoque suave
-    await selectLayerIds([backdropLayer.id]);
-    await transformSelectedLayers({
-      scalePercent: coverScale * 106,
-      dx: 0,
-      dy: 0,
-    });
-
+    // Move para trás de todas as camadas via BatchPlay (nunca falha)
     await action.batchPlay(
       [
         {
-          _obj: "gaussianBlur",
-          radius: { _unit: "pixelsUnit", _value: 36 },
+          _obj: "move",
+          _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }],
+          to: { _ref: "layer", _enum: "ordinal", _value: "back" },
         },
       ],
       {}
     );
 
-    return backdropLayer;
+    return backdrop;
   } catch (err) {
-    console.warn("Extensão de fundo opcional não aplicada:", err);
+    console.warn("Extensão de fundo ignorada:", err);
     return null;
   }
 }
@@ -264,42 +258,19 @@ async function resizeActiveDocument({
       const coverScale = Math.max(targetWidth / srcW, targetHeight / srcH);
       const aspectChanged = Math.abs(srcW / srcH - targetWidth / targetHeight) > 0.03;
 
-      // Lista das camadas originais visíveis antes de criar qualquer extensão de fundo
+      // Guarda referências das camadas originais visíveis
       const originalVisibleWork = Array.from(workDoc.layers).filter((l) => l.visible);
 
-      // No modo Fiel Inteligente, se a proporção mudou, cria a extensão suave de fundo
-      // ANTES de expandir o canvas (capturando a cena exata original)
+      // No modo Fiel Inteligente, cria a extensão de fundo (cópia editável no fundo) ANTES de mudar o canvas
       let backdropLayer = null;
       if (layoutMode === "smart" && aspectChanged) {
-        // Redimensiona canvas depois de gerar a cópia da cena
-        await action.batchPlay(
-          [
-            {
-              _obj: "make",
-              _target: [{ _ref: "layer" }],
-              using: { _obj: "layer", name: "NeonResize — Extensão de Fundo" },
-            },
-            {
-              _obj: "mergeVisible",
-              duplicate: true,
-            },
-          ],
-          {}
-        );
-        backdropLayer = workDoc.activeLayers?.[0] || null;
-        if (backdropLayer) {
-          backdropLayer.name = "NeonResize — Extensão de Fundo";
-          const bottomLayer = workDoc.layers[workDoc.layers.length - 1];
-          if (bottomLayer && bottomLayer.id !== backdropLayer.id) {
-            backdropLayer.move(bottomLayer, constants.ElementPlacement.PLACEAFTER);
-          }
-        }
+        backdropLayer = await createOptionalBackdropLayer(workDoc);
       }
 
-      // Agora redimensiona o Canvas para o tamanho destino a partir do centro
+      // Redimensiona apenas o Canvas a partir do centro
       await workDoc.resizeCanvas(targetWidth, targetHeight, constants.AnchorPosition.MIDDLECENTER);
 
-      // Aplica escala COVER + desfoque suave na camada de extensão de fundo (se criada)
+      // Expande + desfoca suavemente a extensão de fundo
       if (backdropLayer) {
         try {
           await selectLayerIds([backdropLayer.id]);
@@ -318,11 +289,11 @@ async function resizeActiveDocument({
             {}
           );
         } catch (bgErr) {
-          console.warn("Falha leve na extensão de fundo:", bgErr);
+          console.warn("Blur na extensão de fundo ignorado:", bgErr);
         }
       }
 
-      // MODO IA (camada por camada)
+      // MODO IA
       if (layoutMode === "ai" && aiPlanMap) {
         for (let i = 0; i < originalVisibleWork.length; i++) {
           const layer = originalVisibleWork[i];
@@ -353,7 +324,7 @@ async function resizeActiveDocument({
         return;
       }
 
-      // MODO COVER ou CONTAIN (todas as camadas originais juntas)
+      // MODO COVER ou CONTAIN
       if (layoutMode === "cover" || layoutMode === "contain") {
         const scale = layoutMode === "cover" ? coverScale : containScale;
         const transformable = [];
@@ -385,10 +356,7 @@ async function resizeActiveDocument({
         return;
       }
 
-      // MODO FIEL INTELIGENTE (padrão):
-      // - Camadas puras de fundo/ruído/cor sólida -> COVER (100% da tela)
-      // - Todas as camadas da arte original -> CONTAIN 100% exato (encosta perfeitamente nas bordas sem cortar ninguém!)
-      // - A extensão suave atrás garante zero faixas brancas ou transparentes!
+      // MODO FIEL INTELIGENTE (padrão)
       const pureBgLayers = [];
       const artLayers = [];
       const lockedRestore = [];
