@@ -19,40 +19,50 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
 
-    const supabase = createClient();
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    try {
+      const supabase = createClient();
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    if (signInError) {
-      setError(
-        signInError.message.includes("Email not confirmed")
-          ? "Sua conta ainda não foi ativada. Verifique o link de ativação enviado ao seu e-mail."
-          : "E-mail ou senha inválidos."
-      );
+      if (signInError) {
+        setError(
+          signInError.message.includes("Email not confirmed")
+            ? "Sua conta ainda não foi ativada. Verifique o link de ativação enviado ao seu e-mail."
+            : "E-mail ou senha inválidos."
+        );
+        setLoading(false);
+        return;
+      }
+
+      router.push("/dashboard");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao conectar ao servidor de autenticação.");
       setLoading(false);
-      return;
     }
-
-    router.push("/dashboard");
-    router.refresh();
   }
 
   async function handleGoogleLogin() {
     setGoogleLoading(true);
     setError(null);
 
-    const supabase = createClient();
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
-      },
-    });
+    try {
+      const supabase = createClient();
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
+        },
+      });
 
-    if (oauthError) {
-      setError(oauthError.message);
+      if (oauthError) {
+        setError(oauthError.message);
+        setGoogleLoading(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao iniciar login com Google.");
       setGoogleLoading(false);
     }
   }
