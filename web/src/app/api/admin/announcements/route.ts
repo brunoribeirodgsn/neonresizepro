@@ -28,6 +28,7 @@ export async function POST(request: Request) {
   const title = String(body.title || "").trim();
   const message = String(body.message || "").trim();
   const type = ["info", "update", "warning", "promo"].includes(body.type) ? body.type : "info";
+  const imageUrl = body.image_url ? String(body.image_url).trim() : null;
   const ctaLabel = body.cta_label ? String(body.cta_label).trim() : null;
   const ctaUrl = body.cta_url ? String(body.cta_url).trim() : null;
 
@@ -36,18 +37,29 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
-  const { data, error } = await admin
+  const insertData: Record<string, unknown> = {
+    title,
+    message,
+    type,
+    cta_label: ctaLabel,
+    cta_url: ctaUrl,
+    is_active: true,
+  };
+  if (imageUrl) insertData.image_url = imageUrl;
+
+  let { data, error } = await admin
     .from("announcements")
-    .insert({
-      title,
-      message,
-      type,
-      cta_label: ctaLabel,
-      cta_url: ctaUrl,
-      is_active: true,
-    })
+    .insert(insertData)
     .select("*")
     .single();
+
+  // Fallback caso a coluna image_url ainda não tenha sido adicionada no banco
+  if (error && error.message?.includes("image_url")) {
+    delete insertData.image_url;
+    const retry = await admin.from("announcements").insert(insertData).select("*").single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ announcement: data }, { status: 201 });

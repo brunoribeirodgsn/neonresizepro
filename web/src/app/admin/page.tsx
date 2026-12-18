@@ -97,6 +97,7 @@ export default function AdminPage() {
   const [annTitle, setAnnTitle] = useState("");
   const [annMsg, setAnnMsg] = useState("");
   const [annType, setAnnType] = useState("info");
+  const [annImageUrl, setAnnImageUrl] = useState("");
   const [annCtaLabel, setAnnCtaLabel] = useState("");
   const [annCtaUrl, setAnnCtaUrl] = useState("");
 
@@ -186,6 +187,7 @@ export default function AdminPage() {
         title: annTitle,
         message: annMsg,
         type: annType,
+        image_url: annImageUrl || null,
         cta_label: annCtaLabel || null,
         cta_url: annCtaUrl || null,
       }),
@@ -193,6 +195,7 @@ export default function AdminPage() {
     if (res.ok) {
       setAnnTitle("");
       setAnnMsg("");
+      setAnnImageUrl("");
       setAnnCtaLabel("");
       setAnnCtaUrl("");
       notify("Aviso publicado! Aparecerá assim que os usuários abrirem o plugin.");
@@ -472,7 +475,13 @@ export default function AdminPage() {
                 required
                 value={annTitle}
                 onChange={(e) => setAnnTitle(e.target.value)}
-                placeholder="Título do aviso"
+                placeholder="Título do aviso (ex: 🚀 Nova atualização disponível!)"
+                className="w-full neon-input rounded-xl px-3.5 py-2.5 text-sm"
+              />
+              <input
+                value={annImageUrl}
+                onChange={(e) => setAnnImageUrl(e.target.value)}
+                placeholder="URL da imagem/banner do aviso (opcional)"
                 className="w-full neon-input rounded-xl px-3.5 py-2.5 text-sm"
               />
               <textarea

@@ -1,16 +1,14 @@
 /**
- * NeonResize Pro — Controller Principal do Painel UXP
- * - Autenticação por Token (1 máquina por licença)
- * - Bloqueio automático quando o Token é resetado no site/admin
- * - Exibição de avisos do Admin e Changelog ao atualizar
- * - Botão de atualização e modo compacto/fixado
+ * NeonResize Pro v1.1.0 — Controller Principal do Painel UXP
  */
 
 const uxp = require("uxp");
 const shell = uxp.shell;
 const os = require("os");
 
-const PLUGIN_VERSION = "1.0.0";
+const PLUGIN_VERSION = "1.1.0";
+const DEFAULT_API_URL = "https://neonresizepro.vercel.app";
+
 const STORAGE_KEYS = {
   token: "nrp_token",
   apiUrl: "nrp_api_url",
@@ -23,8 +21,11 @@ const STORAGE_KEYS = {
 
 const state = {
   token: localStorage.getItem(STORAGE_KEYS.token) || "",
-  apiUrl: localStorage.getItem(STORAGE_KEYS.apiUrl) || "https://neonresizepro.vercel.app",
+  apiUrl: localStorage.getItem(STORAGE_KEYS.apiUrl) || DEFAULT_API_URL,
   selectedRatio: { label: "1:1", w: 1080, h: 1080 },
+  selectedMode: "smart",
+  selectedProvider: localStorage.getItem(STORAGE_KEYS.aiProvider) || "openai",
+  openInNewTab: true,
   latestRelease: null,
   announcements: [],
   user: null,
@@ -62,27 +63,36 @@ const userName = document.getElementById("userName");
 const userEmail = document.getElementById("userEmail");
 const btnCheckUpdate = document.getElementById("btnCheckUpdate");
 const resizeStatus = document.getElementById("resizeStatus");
-const aiProvider = document.getElementById("aiProvider");
 const aiApiKey = document.getElementById("aiApiKey");
 const aiStatus = document.getElementById("aiStatus");
 
 // Modal Refs
 const noticeModal = document.getElementById("noticeModal");
 const modalBadge = document.getElementById("modalBadge");
+const modalBannerWrap = document.getElementById("modalBannerWrap");
+const modalBannerImg = document.getElementById("modalBannerImg");
 const modalTitle = document.getElementById("modalTitle");
 const modalBody = document.getElementById("modalBody");
 const btnModalCta = document.getElementById("btnModalCta");
 const btnModalClose = document.getElementById("btnModalClose");
 let currentModalCtaUrl = null;
 
-function showModal({ badge, title, body, ctaLabel, ctaUrl }) {
-  modalBadge.textContent = badge || "AVISO OFICIAL";
+function showModal({ badge, title, body, imageUrl, ctaLabel, ctaUrl }) {
+  modalBadge.textContent = badge || "AVISO";
   modalTitle.textContent = title || "NeonResize Pro";
   modalBody.textContent = body || "";
   currentModalCtaUrl = ctaUrl || null;
 
+  if (imageUrl) {
+    modalBannerImg.src = imageUrl;
+    modalBannerWrap.classList.remove("hidden");
+  } else {
+    modalBannerImg.src = "";
+    modalBannerWrap.classList.add("hidden");
+  }
+
   if (ctaLabel && ctaUrl) {
-    btnModalCta.textContent = ctaLabel;
+    btnModalCta.textContent = ctaLabel.includes("↗") ? ctaLabel : `${ctaLabel} ↗`;
     btnModalCta.classList.remove("hidden");
   } else {
     btnModalCta.classList.add("hidden");
@@ -129,7 +139,7 @@ function renderUserProfile(user) {
 }
 
 async function verifyLicense(token, apiUrl, { showNotices = true } = {}) {
-  const cleanUrl = apiUrl.replace(/\/+$/, "");
+  const cleanUrl = (apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
   const res = await fetch(`${cleanUrl}/api/plugin/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -144,8 +154,11 @@ async function verifyLicense(token, apiUrl, { showNotices = true } = {}) {
   const data = await res.json();
 
   if (!res.ok || !data.valid) {
-    // Se o token foi resetado ou suspenso, bloqueia imediatamente até inserir o novo
-    if (data.code === "INVALID_TOKEN" || data.code === "LICENSE_SUSPENDED" || data.code === "MACHINE_MISMATCH") {
+    if (
+      data.code === "INVALID_TOKEN" ||
+      data.code === "LICENSE_SUSPENDED" ||
+      data.code === "MACHINE_MISMATCH"
+    ) {
       localStorage.removeItem(STORAGE_KEYS.token);
       state.token = "";
     }
@@ -164,28 +177,27 @@ async function verifyLicense(token, apiUrl, { showNotices = true } = {}) {
   renderUserProfile(data.user);
   showMainScreen();
 
-  // Botão de atualização
   if (data.latestRelease?.hasUpdate) {
-    btnCheckUpdate.textContent = `Atualizar (v${data.latestRelease.version})`;
-    btnCheckUpdate.classList.add("btn-update-alert");
+    btnCheckUpdate.textContent = `Atualizar v${data.latestRelease.version}`;
+    btnCheckUpdate.classList.remove("u-btn-ghost");
+    btnCheckUpdate.classList.add("u-btn-alert");
   } else {
     btnCheckUpdate.textContent = "Atualizado ✓";
-    btnCheckUpdate.classList.remove("btn-update-alert");
+    btnCheckUpdate.classList.remove("u-btn-alert");
+    btnCheckUpdate.classList.add("u-btn-ghost");
   }
 
   if (showNotices) {
-    // 1. Se acabou de atualizar de versão, mostra log do que foi atualizado
     const lastVer = localStorage.getItem(STORAGE_KEYS.lastVersion);
     if (lastVer && lastVer !== PLUGIN_VERSION && data.latestRelease) {
       showModal({
-        badge: `ATUALIZADO PARA v${PLUGIN_VERSION}`,
+        badge: `ATUALIZADO v${PLUGIN_VERSION}`,
         title: data.latestRelease.title || "Plugin atualizado com sucesso!",
         body: `O que foi atualizado:\n\n${data.latestRelease.changelog}`,
       });
     }
     localStorage.setItem(STORAGE_KEYS.lastVersion, PLUGIN_VERSION);
 
-    // 2. Se houver aviso novo do Admin, exibe ao abrir
     const latestNotice = state.announcements[0];
     const seenId = localStorage.getItem(STORAGE_KEYS.seenNoticeId);
     if (latestNotice && latestNotice.id !== seenId) {
@@ -194,6 +206,7 @@ async function verifyLicense(token, apiUrl, { showNotices = true } = {}) {
         badge: (latestNotice.type || "AVISO").toUpperCase(),
         title: latestNotice.title,
         body: latestNotice.message,
+        imageUrl: latestNotice.image_url || null,
         ctaLabel: latestNotice.cta_label,
         ctaUrl: latestNotice.cta_url,
       });
@@ -204,7 +217,7 @@ async function verifyLicense(token, apiUrl, { showNotices = true } = {}) {
 // Eventos de Autenticação
 document.getElementById("btnActivate").addEventListener("click", async () => {
   const token = tokenInput.value.trim().toUpperCase();
-  const apiUrl = apiUrlInput.value.trim() || "https://neonresizepro.vercel.app";
+  const apiUrl = apiUrlInput.value.trim() || DEFAULT_API_URL;
   authError.classList.add("hidden");
 
   if (!token) {
@@ -220,7 +233,7 @@ document.getElementById("btnActivate").addEventListener("click", async () => {
 });
 
 document.getElementById("btnOpenSite").addEventListener("click", () => {
-  const url = (apiUrlInput.value.trim() || state.apiUrl || "https://neonresizepro.vercel.app").replace(/\/+$/, "");
+  const url = (apiUrlInput.value.trim() || state.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
   shell.openExternal(`${url}/dashboard`);
 });
 
@@ -231,12 +244,33 @@ document.getElementById("btnLogout").addEventListener("click", () => {
   showAuthScreen();
 });
 
-// Botão Fixar / Modo Compacto
+// Reabrir avisos
+document.getElementById("btnOpenNotices").addEventListener("click", () => {
+  const latestNotice = state.announcements[0];
+  if (latestNotice) {
+    showModal({
+      badge: (latestNotice.type || "AVISO").toUpperCase(),
+      title: latestNotice.title,
+      body: latestNotice.message,
+      imageUrl: latestNotice.image_url || null,
+      ctaLabel: latestNotice.cta_label,
+      ctaUrl: latestNotice.cta_url,
+    });
+  } else {
+    showModal({
+      badge: "AVISOS",
+      title: "Nenhum aviso ativo no momento",
+      body: "Quando o administrador publicar novidades, promoções ou atualizações, elas aparecerão aqui.",
+    });
+  }
+});
+
+// Modo Compacto
 document.getElementById("btnPinCompact").addEventListener("click", () => {
   document.body.classList.toggle("compact");
 });
 
-// Botão Atualizar
+// Verificar Atualização
 btnCheckUpdate.addEventListener("click", async () => {
   try {
     await verifyLicense(state.token, state.apiUrl, { showNotices: false });
@@ -244,15 +278,17 @@ btnCheckUpdate.addEventListener("click", async () => {
       showModal({
         badge: `NOVA VERSÃO v${state.latestRelease.version}`,
         title: state.latestRelease.title,
-        body: `${state.latestRelease.changelog}\n\nClique abaixo para baixar o instalador .ccx e atualizar com 2 cliques.`,
-        ctaLabel: `Baixar e Atualizar para v${state.latestRelease.version}`,
+        body: `${state.latestRelease.changelog}\n\nClique abaixo para baixar o novo .ccx e instalar com 2 cliques.`,
+        ctaLabel: `BAIXAR v${state.latestRelease.version} ↗`,
         ctaUrl: state.latestRelease.download_url,
       });
     } else {
       showModal({
-        badge: "TUDO ATUALIZADO",
+        badge: "ATUALIZADO",
         title: `Você já está na última versão (v${PLUGIN_VERSION})`,
-        body: state.latestRelease?.changelog || "Nenhuma atualização pendente no momento.",
+        body: state.latestRelease?.changelog || "Seu NeonResize Pro está atualizado.",
+        ctaLabel: "ABRIR MEU PAINEL ↗",
+        ctaUrl: `${state.apiUrl}/dashboard`,
       });
     }
   } catch (err) {
@@ -281,16 +317,43 @@ tabAI.addEventListener("click", () => {
 });
 
 // Seleção de proporção
-document.querySelectorAll(".ratio-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".ratio-btn").forEach((b) => b.classList.remove("selected"));
-    btn.classList.add("selected");
+document.querySelectorAll(".ratio-card").forEach((card) => {
+  card.addEventListener("click", () => {
+    document.querySelectorAll(".ratio-card").forEach((c) => c.classList.remove("selected"));
+    card.classList.add("selected");
     state.selectedRatio = {
-      label: btn.dataset.ratio,
-      w: Number(btn.dataset.w),
-      h: Number(btn.dataset.h),
+      label: card.dataset.ratio,
+      w: Number(card.dataset.w),
+      h: Number(card.dataset.h),
     };
   });
+});
+
+// Seleção de modo de adaptação
+document.querySelectorAll(".mode-pill[data-mode]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    document.querySelectorAll(".mode-pill[data-mode]").forEach((p) => p.classList.remove("selected"));
+    pill.classList.add("selected");
+    state.selectedMode = pill.dataset.mode;
+  });
+});
+
+// Seleção de provedor de IA
+document.querySelectorAll(".mode-pill[data-provider]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    document
+      .querySelectorAll(".mode-pill[data-provider]")
+      .forEach((p) => p.classList.remove("selected"));
+    pill.classList.add("selected");
+    state.selectedProvider = pill.dataset.provider;
+  });
+});
+
+// Toggle Nova Aba
+const toggleNewTabPill = document.getElementById("toggleNewTabPill");
+document.getElementById("toggleNewTab").addEventListener("click", () => {
+  state.openInNewTab = !state.openInNewTab;
+  toggleNewTabPill.classList.toggle("on", state.openInNewTab);
 });
 
 // Botão Redimensionar
@@ -299,20 +362,16 @@ document.getElementById("btnResizeNow").addEventListener("click", async () => {
   resizeStatus.textContent = "Validando licença...";
 
   try {
-    // Revalida o token antes de executar (garante bloqueio imediato se foi resetado)
     await verifyLicense(state.token, state.apiUrl, { showNotices: false });
-
-    const layoutMode = document.getElementById("layoutMode").value;
-    const openInNewTab = document.getElementById("chkNewTab").checked;
 
     const result = await window.NeonPSEngine.resizeActiveDocument({
       ratioLabel: state.selectedRatio.label,
       targetWidth: state.selectedRatio.w,
       targetHeight: state.selectedRatio.h,
-      openInNewTab,
-      layoutMode,
+      openInNewTab: state.openInNewTab,
+      layoutMode: state.selectedMode,
       aiConfig: {
-        provider: localStorage.getItem(STORAGE_KEYS.aiProvider) || "openai",
+        provider: state.selectedProvider,
         apiKey: localStorage.getItem(STORAGE_KEYS.aiApiKey) || "",
       },
       onProgress: (msg) => {
@@ -320,27 +379,30 @@ document.getElementById("btnResizeNow").addEventListener("click", async () => {
       },
     });
 
-    resizeStatus.textContent = `✓ Pronto! Formato ${result.ratioLabel} (${result.targetWidth}×${result.targetHeight}px) criado com ${result.layersCount} camada(s) 100% editáveis.`;
+    resizeStatus.textContent = `✓ Pronto! Formato ${result.ratioLabel} (${result.targetWidth}×${result.targetHeight}px) adaptado com ${result.layersCount} camada(s) 100% editáveis.`;
   } catch (err) {
     resizeStatus.classList.add("status-error");
     resizeStatus.textContent = err.message || "Erro ao redimensionar documento.";
   }
 });
 
-// Salvar configuração de IA (BYOK)
+// Salvar IA
 document.getElementById("btnSaveAI").addEventListener("click", () => {
-  localStorage.setItem(STORAGE_KEYS.aiProvider, aiProvider.value);
+  localStorage.setItem(STORAGE_KEYS.aiProvider, state.selectedProvider);
   localStorage.setItem(STORAGE_KEYS.aiApiKey, aiApiKey.value.trim());
   aiStatus.classList.remove("hidden");
-  aiStatus.textContent = "✓ Configuração de IA salva localmente nesta máquina.";
+  aiStatus.textContent = `✓ IA (${state.selectedProvider.toUpperCase()}) salva localmente.`;
 });
 
-// Inicialização ao abrir o painel
+// Inicialização
 (async function init() {
   document.getElementById("versionBadge").textContent = `v${PLUGIN_VERSION}`;
   apiUrlInput.value = state.apiUrl;
-  aiProvider.value = localStorage.getItem(STORAGE_KEYS.aiProvider) || "openai";
   aiApiKey.value = localStorage.getItem(STORAGE_KEYS.aiApiKey) || "";
+
+  document.querySelectorAll(".mode-pill[data-provider]").forEach((p) => {
+    p.classList.toggle("selected", p.dataset.provider === state.selectedProvider);
+  });
 
   if (!state.token) {
     showAuthScreen();

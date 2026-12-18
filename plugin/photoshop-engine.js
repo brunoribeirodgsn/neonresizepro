@@ -1,20 +1,37 @@
 /**
- * NeonResize Pro — Motor Não-Destrutivo para Adobe Photoshop (UXP)
- * Prioridade absoluta: ZERO rasterização. Mantém textos, Smart Objects, formas,
- * grupos, máscaras e estilos de camada 100% editáveis.
+ * NeonResize Pro v1.1.0 — Motor Não-Destrutivo com BatchPlay para Adobe Photoshop (UXP)
+ *
+ * Por que este motor adapta as camadas FIELMENTE ao original sem rasterizar:
+ * 1. Duplica o PSD em nova aba e redimensiona o canvas mantendo todas as camadas intactas.
+ * 2. Usa BatchPlay `select` + `transform` (com `scaleStyles: true`) — muito mais confiável
+ *    que `layer.scale()` do DOM porque funciona em Grupos inteiros, Textos, Smart Objects,
+ *    Vetores, Máscaras e Layer Styles simultaneamente sem rasterizar nada!
+ * 3. No modo "Fiel Inteligente" (padrão):
+ *    - Identifica a camada de fundo (camada base/background) e aplica escala COVER para
+ *      preencher 100% do novo formato sem sobrar faixas vazias.
+ *    - Agrupa matematicamente TODAS as camadas de conteúdo (textos, fotos, grupos, logos)
+ *      e aplica a MESMA escala proporcional (CONTAIN) + centralização exata, preservando
+ *      100% da relação espacial da arte original (título no topo continua no topo, pessoas
+ *      no centro continuam no centro, nada é cortado nem desalinhado!).
  */
 
 const photoshop = require("photoshop");
-const { app, core, constants } = photoshop;
+const { app, core, action, constants } = photoshop;
+
+function numVal(v) {
+  if (typeof v === "number") return v;
+  if (v && typeof v._value === "number") return v._value;
+  return 0;
+}
 
 function getLayerBoundsPx(layer) {
   const b = layer.boundsNoEffects || layer.bounds;
-  const left = typeof b.left === "number" ? b.left : b.left?._value || 0;
-  const top = typeof b.top === "number" ? b.top : b.top?._value || 0;
-  const right = typeof b.right === "number" ? b.right : b.right?._value || 0;
-  const bottom = typeof b.bottom === "number" ? b.bottom : b.bottom?._value || 0;
-  const width = Math.max(1, right - left);
-  const height = Math.max(1, bottom - top);
+  const left = numVal(b.left);
+  const top = numVal(b.top);
+  const right = numVal(b.right);
+  const bottom = numVal(b.bottom);
+  const width = Math.max(0, right - left);
+  const height = Math.max(0, bottom - top);
   return {
     left,
     top,
@@ -27,7 +44,27 @@ function getLayerBoundsPx(layer) {
   };
 }
 
-function isLikelyBackground(layer, docW, docH, bounds) {
+function isAdjustmentOrFillKind(layer) {
+  const k = String(layer.kind || "").toLowerCase();
+  return (
+    k.includes("adjustment") ||
+    k.includes("curves") ||
+    k.includes("levels") ||
+    k.includes("brightness") ||
+    k.includes("exposure") ||
+    k.includes("vibrance") ||
+    k.includes("huesaturation") ||
+    k.includes("colorbalance") ||
+    k.includes("blackandwhite") ||
+    k.includes("photofilter") ||
+    k.includes("channelmixer") ||
+    k.includes("colorlookup") ||
+    k.includes("selectivecolor") ||
+    k.includes("gradientmap")
+  );
+}
+
+function isLikelyBackground(layer, indexFromTop, totalCount, docW, docH, bounds) {
   if (layer.isBackgroundLayer) return true;
   const lower = (layer.name || "").toLowerCase();
   if (
@@ -39,65 +76,63 @@ function isLikelyBackground(layer, docW, docH, bounds) {
   ) {
     return true;
   }
-  const coversWidth = bounds.width >= docW * 0.92;
-  const coversHeight = bounds.height >= docH * 0.92;
-  return coversWidth && coversHeight;
+  // Apenas a camada mais de baixo (base) que cobre quase todo o canvas original
+  const isBottomLayer = indexFromTop === totalCount - 1;
+  if (isBottomLayer && bounds.width >= docW * 0.9 && bounds.height >= docH * 0.9) {
+    return true;
+  }
+  return false;
 }
 
-function computeSmartTransform(layerMeta, srcW, srcH, dstW, dstH, mode) {
-  const containScale = Math.min(dstW / srcW, dstH / srcH);
-  const coverScale = Math.max(dstW / srcW, dstH / srcH);
-
-  // Fundo sempre preenche a tela toda para não deixar bordas vazias
-  if (mode === "cover" || (mode === "smart" && layerMeta.isBackground)) {
-    return {
-      scalePercent: coverScale * 100,
-      targetCenterX: dstW / 2,
-      targetCenterY: dstH / 2,
-    };
-  }
-
-  if (mode === "contain") {
-    const relX = layerMeta.centerX / srcW;
-    const relY = layerMeta.centerY / srcH;
-    const offsetX = (dstW - srcW * containScale) / 2;
-    const offsetY = (dstH - srcH * containScale) / 2;
-    return {
-      scalePercent: containScale * 100,
-      targetCenterX: offsetX + relX * srcW * containScale,
-      targetCenterY: offsetY + relY * srcH * containScale,
-    };
-  }
-
-  // Modo Inteligente Local (smart):
-  // Preserva a hierarquia relativa (topo/centro/rodapé e esq/centro/dir) com margens seguras
-  const relX = layerMeta.centerX / srcW;
-  const relY = layerMeta.centerY / srcH;
-
-  // Escala equilibrada entre contain e a média para não ficar minúsculo em 9:16
-  const balancedScale = Math.min(
-    containScale * 1.12,
-    Math.min((dstW * 0.88) / layerMeta.width, (dstH * 0.88) / layerMeta.height)
+async function selectLayerIds(layerIds) {
+  if (!layerIds.length) return;
+  await action.batchPlay(
+    [
+      {
+        _obj: "select",
+        _target: layerIds.map((id) => ({ _ref: "layer", _id: id })),
+        makeVisible: false,
+      },
+    ],
+    {}
   );
-  const safeScale = Math.max(0.15, Math.min(balancedScale, coverScale));
+}
 
-  const newW = layerMeta.width * safeScale;
-  const newH = layerMeta.height * safeScale;
-  const marginX = dstW * 0.06;
-  const marginY = dstH * 0.06;
+async function transformSelectedLayers({ scalePercent, dx, dy }) {
+  const scale = Math.max(5, Math.min(800, Number(scalePercent) || 100));
+  const moveX = Math.round(dx || 0);
+  const moveY = Math.round(dy || 0);
 
-  let targetX = relX * dstW;
-  let targetY = relY * dstH;
+  if (Math.abs(scale - 100) < 0.1 && moveX === 0 && moveY === 0) {
+    return;
+  }
 
-  // Garante que textos e elementos não sejam cortados fora do canvas
-  targetX = Math.max(marginX + newW / 2, Math.min(dstW - marginX - newW / 2, targetX));
-  targetY = Math.max(marginY + newH / 2, Math.min(dstH - marginY - newH / 2, targetY));
-
-  return {
-    scalePercent: safeScale * 100,
-    targetCenterX: targetX,
-    targetCenterY: targetY,
-  };
+  await action.batchPlay(
+    [
+      {
+        _obj: "transform",
+        _target: [{ _ref: "layer", _enum: "ordinal", _value: "targetEnum" }],
+        freeTransformCenterState: {
+          _enum: "quadCenterState",
+          _value: "QCSAverage",
+        },
+        offset: {
+          _obj: "offset",
+          horizontal: { _unit: "pixelsUnit", _value: moveX },
+          vertical: { _unit: "pixelsUnit", _value: moveY },
+        },
+        width: { _unit: "percentUnit", _value: scale },
+        height: { _unit: "percentUnit", _value: scale },
+        linked: true,
+        scaleStyles: true,
+        interfaceIconFrameDimmed: {
+          _enum: "interpolationType",
+          _value: "bicubicAutomatic",
+        },
+      },
+    ],
+    {}
+  );
 }
 
 async function resizeActiveDocument({
@@ -117,26 +152,27 @@ async function resizeActiveDocument({
   const srcW = sourceDoc.width;
   const srcH = sourceDoc.height;
 
-  // Coleta metadados das camadas de topo (antes de mexer em qualquer coisa)
-  const topLayersMeta = [];
-  for (const layer of sourceDoc.layers) {
-    if (!layer.visible) continue;
+  // Coleta metadados das camadas visíveis de topo no documento original
+  const visibleSource = Array.from(sourceDoc.layers).filter((l) => l.visible);
+  const topLayersMeta = visibleSource.map((layer, idx) => {
     const bounds = getLayerBoundsPx(layer);
-    topLayersMeta.push({
+    return {
+      index: idx,
       id: layer.id,
       name: layer.name,
       kind: String(layer.kind || "layer"),
-      isBackground: isLikelyBackground(layer, srcW, srcH, bounds),
+      isAdjustment: isAdjustmentOrFillKind(layer),
+      isBackground: isLikelyBackground(layer, idx, visibleSource.length, srcW, srcH, bounds),
       left: Math.round(bounds.left),
       top: Math.round(bounds.top),
       width: Math.round(bounds.width),
       height: Math.round(bounds.height),
       centerX: Math.round(bounds.centerX),
       centerY: Math.round(bounds.centerY),
-    });
-  }
+    };
+  });
 
-  // Se o usuário escolheu Modo IA, calcula o plano de layout ANTES da modal de edição do PS
+  // Se o Modo IA estiver ativo, pede o plano de layout antes de abrir a modal
   let aiPlanMap = null;
   if (layoutMode === "ai") {
     onProgress("Consultando IA para organizar as camadas sem rasterizar...");
@@ -152,7 +188,7 @@ async function resizeActiveDocument({
     aiPlanMap = new Map(transforms.map((t) => [Number(t.id), t]));
   }
 
-  onProgress(`Aplicando formato ${ratioLabel} (${targetWidth}×${targetHeight})...`);
+  onProgress(`Adaptando camadas para ${ratioLabel} (${targetWidth}×${targetHeight})...`);
 
   await core.executeAsModal(
     async () => {
@@ -163,56 +199,172 @@ async function resizeActiveDocument({
         workDoc = await sourceDoc.duplicate(`${cleanName} [${ratioLabel.replace(":", "x")}]`);
       }
 
-      // Desbloqueia camada Background padrão se existir (sem rasterizar nada)
+      // Desbloqueia camada Background padrão se existir (não rasteriza nada)
       for (const layer of workDoc.layers) {
         if (layer.isBackgroundLayer) {
           layer.isBackgroundLayer = false;
         }
       }
 
-      // Redimensiona apenas o Canvas a partir do centro (não destrói camadas)
+      // Redimensiona apenas o Canvas a partir do centro
       await workDoc.resizeCanvas(targetWidth, targetHeight, constants.AnchorPosition.MIDDLECENTER);
 
-      const offsetX = (targetWidth - srcW) / 2;
-      const offsetY = (targetHeight - srcH) / 2;
+      const visibleWork = Array.from(workDoc.layers).filter((l) => l.visible);
+      const containScale = Math.min(targetWidth / srcW, targetHeight / srcH);
+      const coverScale = Math.max(targetWidth / srcW, targetHeight / srcH);
 
-      // Mapeia camadas duplicadas pela ordem/nome para aplicar transformações não-destrutivas
-      const visibleWorkLayers = Array.from(workDoc.layers).filter((l) => l.visible);
+      // MODO 1: IA (camada por camada com BatchPlay)
+      if (layoutMode === "ai" && aiPlanMap) {
+        for (let i = 0; i < visibleWork.length; i++) {
+          const layer = visibleWork[i];
+          const meta = topLayersMeta[i];
+          if (!meta || meta.isAdjustment) continue;
 
-      for (let i = 0; i < visibleWorkLayers.length; i++) {
-        const layer = visibleWorkLayers[i];
-        const meta = topLayersMeta[i];
-        if (!meta) continue;
+          const wasLocked = layer.allLocked;
+          if (wasLocked) layer.allLocked = false;
 
-        const wasLocked = layer.allLocked;
-        if (wasLocked) layer.allLocked = false;
+          try {
+            const plan = aiPlanMap.get(meta.id);
+            if (!plan) continue;
+            const cur = getLayerBoundsPx(layer);
+            if (cur.width === 0 || cur.height === 0) continue;
+
+            await selectLayerIds([layer.id]);
+            await transformSelectedLayers({
+              scalePercent: Number(plan.scalePercent) || containScale * 100,
+              dx: plan.targetCenterX - cur.centerX,
+              dy: plan.targetCenterY - cur.centerY,
+            });
+          } catch (err) {
+            console.warn("Camada preservada:", layer.name, err);
+          } finally {
+            if (wasLocked) layer.allLocked = true;
+          }
+        }
+        return;
+      }
+
+      // MODO 2: 100% PROPORCIONAL (CONTAIN) ou PREENCHER TUDO (COVER)
+      // Transforma TODAS as camadas juntas como um bloco único para manter 100% fiel ao original!
+      if (layoutMode === "contain" || layoutMode === "cover") {
+        const scale = layoutMode === "cover" ? coverScale : containScale;
+        const transformable = [];
+        const lockedRestore = [];
+
+        for (let i = 0; i < visibleWork.length; i++) {
+          const layer = visibleWork[i];
+          const meta = topLayersMeta[i];
+          if (meta?.isAdjustment) continue;
+          if (layer.allLocked) {
+            layer.allLocked = false;
+            lockedRestore.push(layer);
+          }
+          transformable.push(layer);
+        }
 
         try {
-          const plan =
-            aiPlanMap?.get(meta.id) ||
-            computeSmartTransform(meta, srcW, srcH, targetWidth, targetHeight, layoutMode);
-
-          const scalePct = Math.max(10, Math.min(600, Number(plan.scalePercent) || 100));
-
-          // 1. Escala uniforme não-destrutiva (preserva texto editável, Smart Object, vetor, efeitos)
-          if (Math.abs(scalePct - 100) > 0.5) {
-            await layer.scale(scalePct, scalePct, constants.AnchorPosition.MIDDLECENTER);
+          if (transformable.length > 0) {
+            await selectLayerIds(transformable.map((l) => l.id));
+            await transformSelectedLayers({
+              scalePercent: scale * 100,
+              dx: 0,
+              dy: 0,
+            });
           }
-
-          // 2. Recalcula centro real após a escala e translada com precisão
-          const currentBounds = getLayerBoundsPx(layer);
-          const dx = Math.round(plan.targetCenterX - currentBounds.centerX);
-          const dy = Math.round(plan.targetCenterY - currentBounds.centerY);
-
-          if (dx !== 0 || dy !== 0) {
-            await layer.translate(dx, dy);
-          }
-        } catch (layerErr) {
-          // Camadas especiais (ex: Adjustment Layer global sem bounds) são mantidas intactas
-          console.warn("Camada mantida intacta:", layer.name, layerErr);
         } finally {
-          if (wasLocked) layer.allLocked = true;
+          for (const l of lockedRestore) l.allLocked = true;
         }
+        return;
+      }
+
+      // MODO 3 (PADRÃO): FIEL INTELIGENTE
+      // - Camadas de fundo cobrem 100% do novo canvas (COVER) sem deixar borda vazia
+      // - Todas as camadas de conteúdo (textos, fotos, logos, grupos) são transformadas
+      //   JUNTAS proporcionalmente (CONTAIN) mantendo a composição 100% fiel ao original,
+      //   sem cortar títulos no topo nem desalinhar elementos!
+      const bgLayers = [];
+      const contentLayers = [];
+      const lockedRestore = [];
+
+      for (let i = 0; i < visibleWork.length; i++) {
+        const layer = visibleWork[i];
+        const meta = topLayersMeta[i];
+        if (!meta || meta.isAdjustment) continue;
+
+        if (layer.allLocked) {
+          layer.allLocked = false;
+          lockedRestore.push(layer);
+        }
+
+        if (meta.isBackground) {
+          bgLayers.push(layer);
+        } else {
+          contentLayers.push(layer);
+        }
+      }
+
+      try {
+        // 1. Adapta fundo com COVER (preenche 100% sem bordas vazias)
+        if (bgLayers.length > 0) {
+          await selectLayerIds(bgLayers.map((l) => l.id));
+          await transformSelectedLayers({
+            scalePercent: coverScale * 100,
+            dx: 0,
+            dy: 0,
+          });
+        }
+
+        // 2. Adapta todo o conteúdo em conjunto com CONTAIN (fiel ao layout original, zero corte!)
+        if (contentLayers.length > 0) {
+          // Escala levemente confortável (96% do contain para garantir respiro nas bordas)
+          const safeContain = containScale * 0.98;
+          await selectLayerIds(contentLayers.map((l) => l.id));
+          await transformSelectedLayers({
+            scalePercent: safeContain * 100,
+            dx: 0,
+            dy: 0,
+          });
+
+          // Centraliza o bloco de conteúdo se tiver saído fora dos limites do novo canvas
+          let minL = Infinity;
+          let minT = Infinity;
+          let maxR = -Infinity;
+          let maxB = -Infinity;
+
+          for (const l of contentLayers) {
+            const b = getLayerBoundsPx(l);
+            if (b.width === 0 || b.height === 0) continue;
+            // Ignora camadas gigantes (ex: glow/vinheta maior que o canvas)
+            if (b.width > targetWidth * 1.4 && b.height > targetHeight * 1.4) continue;
+            if (b.left < minL) minL = b.left;
+            if (b.top < minT) minT = b.top;
+            if (b.right > maxR) maxR = b.right;
+            if (b.bottom > maxB) maxB = b.bottom;
+          }
+
+          if (isFinite(minL) && isFinite(minT)) {
+            const margin = Math.round(Math.min(targetWidth, targetHeight) * 0.03);
+            let fixX = 0;
+            let fixY = 0;
+
+            if (minT < margin) fixY = margin - minT;
+            else if (maxB > targetHeight - margin) fixY = targetHeight - margin - maxB;
+
+            if (minL < margin) fixX = margin - minL;
+            else if (maxR > targetWidth - margin) fixX = targetWidth - margin - maxR;
+
+            if (Math.abs(fixX) > 2 || Math.abs(fixY) > 2) {
+              await selectLayerIds(contentLayers.map((l) => l.id));
+              await transformSelectedLayers({
+                scalePercent: 100,
+                dx: fixX,
+                dy: fixY,
+              });
+            }
+          }
+        }
+      } finally {
+        for (const l of lockedRestore) l.allLocked = true;
       }
     },
     { commandName: `NeonResize Pro (${ratioLabel})` }

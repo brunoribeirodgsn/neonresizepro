@@ -38,5 +38,15 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ users: profiles ?? [] });
+  // Normaliza licenses (PostgREST retorna objeto em relação 1:1 com UNIQUE)
+  const normalized = (profiles ?? []).map((p) => {
+    const rawLic = (p as { licenses?: unknown }).licenses;
+    const licensesArray = Array.isArray(rawLic) ? rawLic : rawLic ? [rawLic] : [];
+    return {
+      ...p,
+      licenses: licensesArray,
+    };
+  });
+
+  return NextResponse.json({ users: normalized });
 }

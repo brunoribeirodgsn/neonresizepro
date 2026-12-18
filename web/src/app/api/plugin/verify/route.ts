@@ -98,7 +98,7 @@ export async function POST(request: Request) {
         .maybeSingle(),
       admin
         .from("announcements")
-        .select("id, title, message, type, cta_label, cta_url, created_at")
+        .select("*")
         .eq("is_active", true)
         .order("created_at", { ascending: false })
         .limit(5),

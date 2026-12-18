@@ -6,146 +6,198 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="brand-header">
-    <div class="brand-title">NeonResize <span class="neon-text">Pro</span></div>
-    <span id="versionBadge" class="version-pill">v1.0.0</span>
+  <!-- Cabeçalho da Marca -->
+  <div class="top-header">
+    <div class="brand-wrap">
+      <div class="brand-dot"></div>
+      <div class="brand-title">NeonResize <span class="brand-accent">Pro</span></div>
+    </div>
+    <div id="versionBadge" class="version-pill">v1.1.0</div>
   </div>
 
   <!-- TELA 1: ATIVAÇÃO POR TOKEN -->
   <section id="authView" class="card">
-    <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Ativar Licença no Photoshop</div>
-    <p style="font-size:11px;color:#8aa4c2;margin-bottom:10px;line-height:1.4;">
+    <div class="section-label">Ativação de Licença</div>
+    <p style="font-size:11px;color:#8aa4c2;margin-bottom:10px;line-height:1.45;">
       Cadastre-se no site do NeonResize Pro, copie seu Token pessoal e cole abaixo. Válido para 1 máquina.
     </p>
 
-    <label class="label" for="tokenInput">Seu Token (NRP-XXXX-XXXX-XXXX-XXXX)</label>
+    <div class="section-label" style="margin-bottom:4px;">Seu Token</div>
     <input id="tokenInput" class="input" type="text" placeholder="NRP-0000-0000-0000-0000" />
 
-    <label class="label" for="apiUrlInput">URL do Servidor (Vercel / Local)</label>
+    <div class="section-label" style="margin-bottom:4px;">Servidor</div>
     <input id="apiUrlInput" class="input" type="text" value="https://neonresizepro.vercel.app" />
 
-    <button id="btnActivate" class="btn btn-primary">Ativar Plugin</button>
-    <button id="btnOpenSite" class="btn btn-outline" style="width:100%;margin-top:6px;">
-      Abrir Site / Pegar Token
-    </button>
+    <div id="btnActivate" class="u-btn u-btn-primary" style="margin-top:4px;">
+      Ativar Plugin Agora
+    </div>
+    <div id="btnOpenSite" class="u-btn u-btn-ghost" style="margin-top:6px;">
+      Abrir Site / Pegar Token ↗
+    </div>
 
     <div id="authError" class="status-box status-error hidden"></div>
   </section>
 
   <!-- TELA 2: PAINEL PRINCIPAL -->
   <section id="mainView" class="hidden">
-    <!-- Cabeçalho do Usuário -->
+    <!-- Card do Usuário -->
     <div class="card">
-      <div class="user-bar">
-        <div class="user-info">
+      <div class="user-row">
+        <div class="user-left">
           <div id="userAvatar" class="avatar">NR</div>
           <div style="min-width:0;">
             <div id="userName" class="user-name">Designer</div>
-            <div id="userEmail" class="user-sub">Licença Ativa</div>
+            <div id="userEmail" class="user-email">Licença Ativa</div>
           </div>
+        </div>
+        <div id="btnOpenNotices" class="u-btn u-btn-ghost u-btn-sm" title="Ver avisos">
+          Avisos
         </div>
       </div>
 
-      <div class="toolbar-actions">
-        <button id="btnCheckUpdate" class="btn btn-outline btn-sm" style="flex:1;">
+      <div class="action-row">
+        <div id="btnCheckUpdate" class="u-btn u-btn-ghost u-btn-sm" style="flex:1;">
           Atualizar
-        </button>
-        <button id="btnPinCompact" class="btn btn-outline btn-sm" title="Alternar modo compacto/fixado">
-          Fixar / Compacto
-        </button>
-        <button id="btnLogout" class="btn btn-outline btn-sm">
+        </div>
+        <div id="btnPinCompact" class="u-btn u-btn-ghost u-btn-sm">
+          Compacto
+        </div>
+        <div id="btnLogout" class="u-btn u-btn-ghost u-btn-sm">
           Sair
-        </button>
+        </div>
       </div>
     </div>
 
     <!-- Abas -->
     <div class="tabs">
-      <button id="tabResize" class="tab-btn active">Redimensionar</button>
-      <button id="tabAI" class="tab-btn">IA (BYOK)</button>
+      <div id="tabResize" class="tab-item active">Redimensionar</div>
+      <div id="tabAI" class="tab-item">IA (BYOK)</div>
     </div>
 
-    <!-- ABA REDIMENSIONAR -->
+    <!-- ABA 1: REDIMENSIONAR -->
     <div id="panelResize" class="card">
-      <div class="label">Escolha o formato (abre em nova aba)</div>
+      <div class="section-label">1. Escolha a proporção</div>
       <div class="ratio-grid">
-        <button class="ratio-btn selected" data-ratio="1:1" data-w="1080" data-h="1080">
+        <div class="ratio-card selected" data-ratio="1:1" data-w="1080" data-h="1080">
+          <div class="ratio-icon r-1x1"></div>
           <div class="ratio-title">1:1</div>
           <div class="ratio-sub">1080×1080</div>
-        </button>
-        <button class="ratio-btn" data-ratio="4:5" data-w="1080" data-h="1350">
+        </div>
+        <div class="ratio-card" data-ratio="4:5" data-w="1080" data-h="1350">
+          <div class="ratio-icon r-4x5"></div>
           <div class="ratio-title">4:5</div>
           <div class="ratio-sub">1080×1350</div>
-        </button>
-        <button class="ratio-btn" data-ratio="4:3" data-w="1440" data-h="1080">
+        </div>
+        <div class="ratio-card" data-ratio="4:3" data-w="1440" data-h="1080">
+          <div class="ratio-icon r-4x3"></div>
           <div class="ratio-title">4:3</div>
           <div class="ratio-sub">1440×1080</div>
-        </button>
-        <button class="ratio-btn" data-ratio="9:16" data-w="1080" data-h="1920">
+        </div>
+        <div class="ratio-card" data-ratio="9:16" data-w="1080" data-h="1920">
+          <div class="ratio-icon r-9x16"></div>
           <div class="ratio-title">9:16</div>
           <div class="ratio-sub">1080×1920</div>
-        </button>
-        <button class="ratio-btn" data-ratio="16:9" data-w="1920" data-h="1080">
+        </div>
+        <div class="ratio-card" data-ratio="16:9" data-w="1920" data-h="1080">
+          <div class="ratio-icon r-16x9"></div>
           <div class="ratio-title">16:9</div>
           <div class="ratio-sub">1920×1080</div>
-        </button>
-      </div>
-
-      <div class="hide-in-compact">
-        <label class="label" for="layoutMode">Modo de Organização das Camadas</label>
-        <select id="layoutMode" class="select">
-          <option value="smart">Inteligente Local (Mantém Fundo + Reposiciona Elementos)</option>
-          <option value="ai">Inteligente com IA (ChatGPT / Claude / Gemini)</option>
-          <option value="contain">Ajustar Proporcional (Sem Cortes)</option>
-          <option value="cover">Preencher Tela Toda</option>
-        </select>
-
-        <label class="checkbox-row">
-          <input id="chkNewTab" type="checkbox" checked />
-          <span>Duplicar em nova aba (manter PSD original intacto)</span>
-        </label>
-        <div style="font-size:10px;color:#00d4ff;margin-bottom:10px;">
-          ✓ Textos, Smart Objects, Vetores, Máscaras e Efeitos permanecem 100% editáveis.
         </div>
       </div>
 
-      <button id="btnResizeNow" class="btn btn-primary">
+      <div class="hide-in-compact">
+        <div class="section-label">2. Adaptação das camadas</div>
+        <div class="mode-grid">
+          <div class="mode-pill selected" data-mode="smart">
+            <div class="mode-name">Fiel Inteligente</div>
+            <div class="mode-desc">Fundo cobre + arte inteira</div>
+          </div>
+          <div class="mode-pill" data-mode="contain">
+            <div class="mode-name">100% Proporcional</div>
+            <div class="mode-desc">Sem nenhum corte</div>
+          </div>
+          <div class="mode-pill" data-mode="cover">
+            <div class="mode-name">Preencher Tudo</div>
+            <div class="mode-desc">Ocupa 100% do canvas</div>
+          </div>
+          <div class="mode-pill" data-mode="ai">
+            <div class="mode-name">Com IA (BYOK)</div>
+            <div class="mode-desc">GPT / Claude / Gemini</div>
+          </div>
+        </div>
+
+        <div id="toggleNewTab" class="toggle-row">
+          <span class="toggle-text">Abrir em nova aba (manter original)</span>
+          <div id="toggleNewTabPill" class="toggle-pill on">
+            <div class="toggle-knob"></div>
+          </div>
+        </div>
+
+        <div class="badge-editable">
+          ✓ 100% Editável — textos, vetores, efeitos e Smart Objects preservados
+        </div>
+      </div>
+
+      <div id="btnResizeNow" class="u-btn u-btn-primary">
         Redimensionar em Nova Aba
-      </button>
+      </div>
 
       <div id="resizeStatus" class="status-box hidden"></div>
     </div>
 
-    <!-- ABA IA (BYOK) -->
+    <!-- ABA 2: IA (BYOK) -->
     <div id="panelAI" class="card hidden">
-      <div style="font-weight:700;margin-bottom:6px;">Configurar IA (Sua Própria Chave)</div>
-      <p style="font-size:10px;color:#8aa4c2;margin-bottom:10px;line-height:1.4;">
-        A IA analisa as posições das camadas do seu PSD e calcula o melhor layout para o novo formato sem rasterizar nada. Sua chave fica salva apenas no seu computador.
-      </p>
+      <div class="section-label">Provedor de IA (Sua Chave)</div>
+      <div class="mode-grid" style="margin-bottom:10px;">
+        <div class="mode-pill selected" data-provider="openai">
+          <div class="mode-name">ChatGPT</div>
+          <div class="mode-desc">OpenAI gpt-4o-mini</div>
+        </div>
+        <div class="mode-pill" data-provider="claude">
+          <div class="mode-name">Claude</div>
+          <div class="mode-desc">Anthropic Sonnet</div>
+        </div>
+        <div class="mode-pill" data-provider="gemini">
+          <div class="mode-name">Gemini</div>
+          <div class="mode-desc">Google 2.5 Flash</div>
+        </div>
+      </div>
 
-      <label class="label" for="aiProvider">Provedor de IA</label>
-      <select id="aiProvider" class="select">
-        <option value="openai">ChatGPT (OpenAI — gpt-4o-mini)</option>
-        <option value="claude">Claude (Anthropic — claude-3-5-sonnet)</option>
-        <option value="gemini">Gemini (Google — gemini-2.5-flash)</option>
-      </select>
-
-      <label class="label" for="aiApiKey">API Key</label>
+      <div class="section-label" style="margin-bottom:4px;">API Key (salva só neste PC)</div>
       <input id="aiApiKey" class="input" type="password" placeholder="Cole sua chave de API aqui..." />
 
-      <button id="btnSaveAI" class="btn btn-primary">Salvar Configuração de IA</button>
+      <div id="btnSaveAI" class="u-btn u-btn-primary">Salvar Configuração de IA</div>
       <div id="aiStatus" class="status-box hidden"></div>
     </div>
   </section>
 
-  <!-- MODAL DE AVISO / CHANGELOG -->
+  <!-- MODAL PREMIUM DE AVISO / CHANGELOG -->
   <div id="noticeModal" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div id="modalBadge" class="modal-badge">AVISO OFICIAL</div>
-      <div id="modalTitle" class="modal-title">Título</div>
-      <div id="modalBody" class="modal-body"></div>
-      <button id="btnModalCta" class="btn btn-primary hidden" style="margin-bottom:6px;">Abrir</button>
-      <button id="btnModalClose" class="btn btn-outline" style="width:100%;">Fechar</button>
+    <div class="modal-card">
+      <div class="modal-topbar"></div>
+      <div class="modal-inner">
+        <div class="modal-header">
+          <div class="modal-brand">
+            <div class="brand-dot"></div>
+            <span>NEONRESIZE PRO</span>
+          </div>
+          <div class="modal-right">
+            <div id="modalBadge" class="modal-tag">AVISO</div>
+            <div id="btnModalClose" class="modal-close-x">×</div>
+          </div>
+        </div>
+
+        <div id="modalBannerWrap" class="modal-banner hidden">
+          <img id="modalBannerImg" src="" alt="Banner" />
+        </div>
+
+        <div id="modalTitle" class="modal-title">Título do Aviso</div>
+        <div id="modalBody" class="modal-body"></div>
+
+        <div class="modal-cta-wrap">
+          <div id="btnModalCta" class="modal-cta-btn hidden">SAIBA MAIS ↗</div>
+        </div>
+      </div>
     </div>
   </div>
 
