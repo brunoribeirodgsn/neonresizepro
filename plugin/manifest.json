@@ -11,8 +11,9 @@
   "requiredPermissions": {
     "network": {
       "domains": [
-        "http://localhost:3000",
+        "https://neonresizepro.vercel.app",
         "https://*.vercel.app",
+        "http://localhost:3000",
         "https://enioblzpzwfjkploouqb.supabase.co",
         "https://api.openai.com",
         "https://api.anthropic.com",

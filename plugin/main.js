@@ -23,7 +23,7 @@ const STORAGE_KEYS = {
 
 const state = {
   token: localStorage.getItem(STORAGE_KEYS.token) || "",
-  apiUrl: localStorage.getItem(STORAGE_KEYS.apiUrl) || "http://localhost:3000",
+  apiUrl: localStorage.getItem(STORAGE_KEYS.apiUrl) || "https://neonresizepro.vercel.app",
   selectedRatio: { label: "1:1", w: 1080, h: 1080 },
   latestRelease: null,
   announcements: [],
@@ -204,7 +204,7 @@ async function verifyLicense(token, apiUrl, { showNotices = true } = {}) {
 // Eventos de Autenticação
 document.getElementById("btnActivate").addEventListener("click", async () => {
   const token = tokenInput.value.trim().toUpperCase();
-  const apiUrl = apiUrlInput.value.trim() || "http://localhost:3000";
+  const apiUrl = apiUrlInput.value.trim() || "https://neonresizepro.vercel.app";
   authError.classList.add("hidden");
 
   if (!token) {
@@ -220,7 +220,7 @@ document.getElementById("btnActivate").addEventListener("click", async () => {
 });
 
 document.getElementById("btnOpenSite").addEventListener("click", () => {
-  const url = (apiUrlInput.value.trim() || state.apiUrl || "http://localhost:3000").replace(/\/+$/, "");
+  const url = (apiUrlInput.value.trim() || state.apiUrl || "https://neonresizepro.vercel.app").replace(/\/+$/, "");
   shell.openExternal(`${url}/dashboard`);
 });
 
